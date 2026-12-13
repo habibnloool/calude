@@ -1,0 +1,7 @@
+Rhythm Test v18 - adjustable note size
+- New setting: note size 30%-150% (default 100%, identical to v17), steps of 5, saved in ux0:data/rhythm/size.txt
+- START in the song list now opens Options: note size, note speed, sound packs, skins (SELECT still opens skins). Live note preview. Triangle resets size.
+- During play: Square = thinner, Triangle = thicker (hold to repeat). Saved when you leave the song.
+- Only the visual thickness of notes changes. Lane positions, widths, timing and hit detection are untouched.
+- Skins: sprite quads keep their lane span; only their depth shrinks/grows. Flick arrows and slide trails scale gently.
+Not hardware tested. Syntax-checked only (VitaSDK was not available when this was made).
