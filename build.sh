@@ -10,7 +10,8 @@ arm-vita-eabi-gcc -Wl,-q -O2 -Wall ../game.c ../cJSON.c -o app.elf \
   -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
   -lSceSysmodule_stub -lSceCommonDialog_stub -lScePgf_stub -lScePvf_stub -lSceAppMgr_stub \
   -lSceAppUtil_stub -lSceNet_stub -lSceNetCtl_stub -lSceRtc_stub -lSceSysmem_stub \
-  -lSceKernelModulemgr_stub -lSceIofilemgr_stub -lSceIme_stub -lSceKernelDmacMgr_stub
+  -lSceKernelModulemgr_stub -lSceIofilemgr_stub -lSceIme_stub -lSceKernelDmacMgr_stub \
+  -lpthread -lSceKernelThreadMgr_stub -lSceProcessmgr_stub
 vita-elf-create app.elf app.velf
 vita-make-fself -s app.velf eboot.bin
 vita-mksfoex -s TITLE_ID=PJVT00001 "Rhythm Test 23" param.sfo
