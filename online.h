@@ -1,5 +1,6 @@
 // Server browsing, downloads and the song menu
 #include <curl/curl.h>
+#include <pthread.h>
 #include <openssl/ssl.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
@@ -84,13 +85,12 @@ static void save_insecure(void) {
 // so a single certificate the SSL library dislikes cannot make the whole load fail (libcurl's own loader aborts).
 static int ca_added, ca_total;
 static char ca_err[160];
-static CURLcode ca_load_cb(CURL *c, void *ssl_ctx, void *user) {
-    X509_STORE *store = SSL_CTX_get_cert_store((SSL_CTX *)ssl_ctx);
+static void ca_fill(X509_STORE *store) {
     BIO *bio = BIO_new_mem_buf((void *)ca_embedded, (int)ca_embedded_len);
     ca_added = ca_total = 0;
     ca_err[0] = 0;
     ERR_clear_error();
-    if (!store || !bio) { snprintf(ca_err, sizeof ca_err, "no store/bio"); if (bio) BIO_free(bio); return CURLE_OK; }
+    if (!store || !bio) { snprintf(ca_err, sizeof ca_err, "no store/bio"); if (bio) BIO_free(bio); return; }
     X509 *x;
     while ((x = PEM_read_bio_X509(bio, NULL, NULL, NULL))) {
         ca_total++;
@@ -105,6 +105,9 @@ static CURLcode ca_load_cb(CURL *c, void *ssl_ctx, void *user) {
     ERR_clear_error();
     BIO_free(bio);
     if (!ca_total && !ca_err[0]) snprintf(ca_err, sizeof ca_err, "no certificate could be read");
+}
+static CURLcode ca_load_cb(CURL *c, void *ssl_ctx, void *user) {
+    ca_fill(SSL_CTX_get_cert_store((SSL_CTX *)ssl_ctx));
     return CURLE_OK;
 }
 
@@ -340,10 +343,58 @@ static void set_server(const char *typed) {
     if (f) { fprintf(f, "%s\n", server); fclose(f); }
 }
 
+// Options > "Test connection": checks threads, OpenSSL certificate loading and one real HTTPS request, shown on screen
+static void net_test(void) {
+    static char L[14][220];
+    int n = 0;
+#define LINE(...) do { if (n < 14) snprintf(L[n++], 220, __VA_ARGS__); } while (0)
+    frame_text("Testing connection...", "please wait");
+    LINE("%s", curl_version());
+    pthread_mutex_t m; pthread_rwlock_t rw;
+    int a = pthread_mutex_init(&m, NULL), b = pthread_mutex_lock(&m), c = pthread_mutex_unlock(&m);
+    int d = pthread_rwlock_init(&rw, NULL), e = pthread_rwlock_wrlock(&rw), f = pthread_rwlock_unlock(&rw);
+    LINE("1 threads: mutex %d/%d/%d  rwlock %d/%d/%d  (0 = ok)", a, b, c, d, e, f);
+    ERR_clear_error();
+    X509_STORE *st = X509_STORE_new();
+    ca_fill(st);
+    LINE("2 plain store: %s, certs %d of %d %s", st ? "created" : "FAILED", ca_added, ca_total, ca_err);
+    if (st) X509_STORE_free(st);
+    SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+    LINE("3 SSL_CTX: %s", ctx ? "created" : "FAILED");
+    if (ctx) {
+        ca_fill(SSL_CTX_get_cert_store(ctx));
+        LINE("4 ssl store: certs %d of %d %s", ca_added, ca_total, ca_err);
+        SSL_CTX_free(ctx);
+    }
+    Mem mem = {0};
+    what = "Testing..."; status[0] = 0;
+    int r = http("/sonolus/info", to_mem, &mem);
+    LINE("5 HTTPS request (check %s): code %d, %d bytes", insecure ? "OFF" : "ON", r, (int)mem.n);
+    if (r) { LINE("6 %.200s", status); LINE("7 %.200s", net_detail); }
+    free(mem.s);
+    status[0] = 0;
+#undef LINE
+    unsigned int old = ~0u;
+    for (;;) {
+        SceCtrlData pad;
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+        unsigned int hit = pad.buttons & ~old;
+        old = pad.buttons;
+        if (hit & SCE_CTRL_CIRCLE) return;
+        vita2d_start_drawing();
+        vita2d_clear_screen();
+        vita2d_pgf_draw_text(font, 30, 34, GOLD, 1.2f, "Connection test");
+        for (int i = 0; i < n; i++) vita2d_pgf_draw_text(font, 20, 70 + i * 30, WHITE, 0.62f, L[i]);
+        vita2d_pgf_draw_text(font, 30, 530, GREY, 0.9f, "O back");
+        vita2d_end_drawing();
+        vita2d_swap_buffers();
+    }
+}
+
 // Options (START): live note preview, size, speed and the sound pack / skin browsers
 static void options_menu(void) {
     static Note pv[6];
-    static const char *label[5] = {"Note size", "Note speed", "Sound packs", "Skins", "HTTPS certificate check"};
+    static const char *label[6] = {"Note size", "Note speed", "Sound packs", "Skins", "HTTPS certificate check", "Test connection"};
     int sel = 0, dirty_size = 0, dirty_speed = 0;
     unsigned int old = ~0u;
     for (;;) {
@@ -352,8 +403,8 @@ static void options_menu(void) {
         unsigned int hit = pad.buttons & ~old;
         old = pad.buttons;
         if (hit & (SCE_CTRL_CIRCLE | SCE_CTRL_START)) break;
-        if (hit & SCE_CTRL_UP) sel = (sel + 4) % 5;
-        if (hit & SCE_CTRL_DOWN) sel = (sel + 1) % 5;
+        if (hit & SCE_CTRL_UP) sel = (sel + 5) % 6;
+        if (hit & SCE_CTRL_DOWN) sel = (sel + 1) % 6;
         if (sel == 0 && size_input(pad.buttons, SCE_CTRL_LEFT, SCE_CTRL_RIGHT)) dirty_size = 1;
         if (sel == 1 && speed_input(pad.buttons, SCE_CTRL_LEFT, SCE_CTRL_RIGHT)) dirty_speed = 1;
         if (sel == 0 && hit & SCE_CTRL_TRIANGLE) { set_size(NSIZE_DEF); dirty_size = 1; }
@@ -363,6 +414,7 @@ static void options_menu(void) {
         }
         if (sel == 4 && hit & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_CROSS)) { insecure = !insecure; save_insecure(); }
         if (hit & SCE_CTRL_CROSS && (sel == 2 || sel == 3)) { asset_menu(sel == 3); old = ~0u; continue; }
+        if (hit & SCE_CTRL_CROSS && sel == 5) { net_test(); old = ~0u; continue; }
 
         // preview notes sit on the judgment line; the two holds trail back from it
         memset(pv, 0, sizeof pv);
@@ -380,10 +432,10 @@ static void options_menu(void) {
         vita2d_start_drawing();
         vita2d_clear_screen();
         draw_stage(0, NULL, NULL, 0);
-        vita2d_draw_rectangle(0, 0, 960, 270, RGBA8(10, 8, 30, 235));
+        vita2d_draw_rectangle(0, 0, 960, 304, RGBA8(10, 8, 30, 235));
         vita2d_pgf_draw_text(font, 30, 34, GOLD, 1.2f, "Options");
         char line[80];
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             int y = 76 + i * 34;
             if (i == sel) vita2d_draw_rectangle(20, y - 24, 920, 32, RGBA8(60, 60, 120, 255));
             vita2d_pgf_draw_text(font, 30, y, WHITE, 1.0f, label[i]);
@@ -400,7 +452,7 @@ static void options_menu(void) {
                                      insecure ? "OFF (unverified - less safe)" : "ON (recommended)");
             }
         }
-        vita2d_pgf_draw_text(font, 30, 258, GREY, 0.8f,
+        vita2d_pgf_draw_text(font, 30, 292, GREY, 0.8f,
             "Up/Down choose   Left/Right change   Triangle reset size   X open   O back");
         for (int i = 5; i >= 0; i--) draw_note(&pv[i], 0);
         vita2d_end_drawing();

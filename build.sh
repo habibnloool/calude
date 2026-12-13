@@ -14,7 +14,7 @@ arm-vita-eabi-gcc -Wl,-q -O2 -Wall ../game.c ../cJSON.c -o app.elf \
   -lpthread -lSceKernelThreadMgr_stub -lSceProcessmgr_stub
 vita-elf-create app.elf app.velf
 vita-make-fself -s app.velf eboot.bin
-vita-mksfoex -s TITLE_ID=PJVT00001 "Rhythm Test 23" param.sfo
+vita-mksfoex -s TITLE_ID=PJVT00001 "Rhythm Test 24" param.sfo
 rm -f rhythm-test.vpk
 vita-pack-vpk -s param.sfo -b eboot.bin -a ../cacert.pem=cacert.pem rhythm-test.vpk
 echo "VPK contents:"; unzip -l rhythm-test.vpk | grep -E "cacert|eboot" || echo "note: cacert.pem not in VPK (the app has its own built-in copy)"
