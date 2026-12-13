@@ -1,0 +1,23 @@
+name: SDK diagnostics
+on:
+  workflow_dispatch:
+  push:
+    branches: [ssl-diag]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:latest
+    steps:
+      - name: Inspect SDK openssl / curl
+        run: |
+          export VITASDK=/usr/local/vitasdk
+          L=$VITASDK/arm-vita-eabi
+          echo "--- gcc"; $VITASDK/bin/arm-vita-eabi-gcc --version | head -1
+          echo "--- libs"; ls $L/lib | grep -i "ssl\|crypto\|curl\|pthread\|mbed" 
+          echo "--- opensslconf (threads etc)"; grep -rn "THREADS\|NO_" $L/include/openssl/opensslconf.h | head -40
+          echo "--- openssl version header"; grep -n "OPENSSL_VERSION_TEXT" $L/include/openssl/opensslv.h
+          echo "--- curl version"; grep -n "LIBCURL_VERSION " $L/include/curl/curlver.h
+          echo "--- curl ssl backend hints"; grep -n "USE_OPENSSL\|USE_MBEDTLS\|CURL_CA_BUNDLE\|CURL_CA_PATH" $L/include/curl/*.h | head; ls $L/bin 2>/dev/null | head
+          echo "--- thread lock symbols in libcrypto"; $VITASDK/bin/arm-vita-eabi-nm -A $L/lib/libcrypto.a 2>/dev/null | grep -i "CRYPTO_THREAD_write_lock\|CRYPTO_THREAD_lock_new\|pthread_rwlock\|pthread_once" | head -20
+          echo "--- pthread symbols in libpthread / newlib"; $VITASDK/bin/arm-vita-eabi-nm -A $L/lib/libpthread.a 2>/dev/null | grep -i " T .*pthread_rwlock\| T pthread_once\| T pthread_mutex_lock" | head -20
+          echo "--- all vitasdk packages"; ls $VITASDK/share 2>/dev/null | head; cat $VITASDK/share/*version* 2>/dev/null | head
